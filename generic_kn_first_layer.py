@@ -105,7 +105,8 @@ def grad_H(x: torch.Tensor) -> torch.Tensor:
 def grad_S(x: torch.Tensor) -> torch.Tensor:
     """Gradient of S(q,p,s) = s."""
     out = torch.zeros_like(x)
-    out[:, 2] = 1.0
+    # Support both single-state shape [3] and batched shape [B, 3].
+    out[..., 2] = 1.0
     return out
 
 
@@ -298,7 +299,8 @@ def entropy_production(G: torch.Tensor, sgrad: torch.Tensor) -> torch.Tensor:
     return (s_col.transpose(-1, -2) @ G @ s_col).squeeze(-1).squeeze(-1)
 
 
-def negative_entropy_rate(ent_prod: torch.Tensor, tol: float = 1e-10) -> torch.Tensor:
+def negative_entropy_rate(ent_prod: torch.Tensor, tol: float = 1e-7) -> torch.Tensor:
+    # A small tolerance avoids counting float32 roundoff as true negativity.
     return (ent_prod < -tol).float().mean()
 
 
@@ -518,11 +520,13 @@ def plot_diagnostics_scatter(
     sgrad = aux["grad_S"]
     gh = (G @ h.unsqueeze(-1)).squeeze(-1)
     gh_norm2 = gh.pow(2).sum(dim=-1).cpu().numpy()
+    # Clamp for log-plot stability when degeneracy is numerically/exactly zero.
+    gh_norm2_plot = np.maximum(gh_norm2, 1e-16)
     ent = entropy_production(G, sgrad).cpu().numpy()
     p = x[:, 1].cpu().numpy()
 
     fig, axes = plt.subplots(1, 2, figsize=(12, 4))
-    axes[0].scatter(p, gh_norm2, s=6, alpha=0.5)
+    axes[0].scatter(p, gh_norm2_plot, s=6, alpha=0.5)
     axes[0].set_title(r"$\|G\nabla H\|^2$ vs p")
     axes[0].set_xlabel("p")
     axes[0].set_yscale("log")
